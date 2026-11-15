@@ -51,7 +51,7 @@ dependencies = [
 [[package]]
 name = "alice-det-math"
 version = "0.6.1"
-source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#6269efc2280a74301c91139117d5d01a5eca60df"
+source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#9b6538aab2f166ae0afb5b806ae8611b89cad5dd"
 
 [[package]]
 name = "alice-ml"
@@ -65,15 +65,18 @@ dependencies = [
 [[package]]
 name = "alice-serial"
 version = "0.2.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Serial?branch=main#38f306c2a4fc49d2b89f61494a16f1d0b07dc609"
+source = "git+https://github.com/ext-sakamoro/ALICE-Serial?branch=main#4a449740d8cce4f028ca777708cd15e244295c49"
+dependencies = [
+ "serde",
+]
 
 [[package]]
 name = "alice-text"
-version = "2.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#fd1cfc44d33f315030803475ec5b40cba57232af"
+version = "3.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#28de46687a19ecb7f72fb53595b07aeb0cd50793"
 dependencies = [
+ "alice-serial",
  "alice-zip",
- "bincode",
  "chrono",
  "clap",
  "lzma-rs",
@@ -108,7 +111,7 @@ dependencies = [
 [[package]]
 name = "alice-zip"
 version = "0.12.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Zip?branch=main#6c5fc8b08f9c5f7232e072f12fea88b9999df310"
+source = "git+https://github.com/ext-sakamoro/ALICE-Zip?branch=main#52186410b2f445090b33429270671d8c4fe47683"
 dependencies = [
  "alice-det-math",
  "crc",
@@ -190,15 +193,6 @@ name = "autocfg"
 version = "1.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f2032f911046de80f0a198e0901378627c33f59ea0ac00e363d481118bd70a53"
-
-[[package]]
-name = "bincode"
-version = "1.3.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b1f45e9417d87227c7a56d22e471c6206462cba514c7590c09aff4cf6d1ddcad"
-dependencies = [
- "serde",
-]
 
 [[package]]
 name = "bitflags"
