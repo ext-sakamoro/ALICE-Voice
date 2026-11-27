@@ -5,6 +5,7 @@ All notable changes to ALICE-Voice will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- lock: alice-text を main の a43d216 に上げ (chrono を外し日時は alice-ephemeris の暦、保存する payload は同じ)、chrono が lock から消えた (RUSTSEC-2026-0543) 同じ更新で alice-det-math / alice-serial / alice-zip も main の commit に、alice-ephemeris が入る
 - 依存: alice-text の要求を `"3"` にした (3.0.0、payload は alice-serial の bincode1 で byte は同じ、多言語表の map は順序付き) lock は alice-text 3.0.0 / alice-serial を main の commit に上げ (alice-zip と alice-det-math も main に)、bincode が lock から消えた この crate は 3.0.0 で build と試験が通る (`std,ml,codec,db,text`、73 件)
 - 依存: alice-text の要求を `">=2.0.0, <4"` に広げる (ALICE-Text 3.0.0 への移行の橋、解決は 2 のまま) Text 3.0.0 は保存する payload を alice-serial の bincode1 で書き (byte は同じ)、多言語表の map を順序付きにする この crate は 3.0.0 で build と試験が通る (`std,ml,codec,db,text`、73 件)
 - 依存: feature `db` の alice-db を 0.7 に (展開は上限付き、blob の圧縮値に長さを記録、config は non_exhaustive)、lock の alice-text を fd1cfc4 に (v1 の LZMA は宣言長と decoder の上限まで) この crate は config を struct literal で作らないので code の変更なし lock: alice-db f045d85、alice-zip 6c5fc8b、alice-det-math 6269efc、alice-serial 38f306c
