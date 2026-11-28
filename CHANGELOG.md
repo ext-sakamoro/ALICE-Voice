@@ -5,6 +5,8 @@ All notable changes to ALICE-Voice will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- Python の `emotion_encode` / `emotion_decode` は作り物の値 (常に "Neutral"、固定のピッチ、無音) を返す代わりに `NotImplementedError` を出す ALICE-Voice にはまだ感情の推定も合成も無い
+- Python の `VoiceCodec` は未知の `quality` を黙って medium にせず `ValueError`、`sample_rate` 0 と空の音声は `ValueError`
 - lock: alice-text を main の a43d216 に上げ (chrono を外し日時は alice-ephemeris の暦、保存する payload は同じ)、chrono が lock から消えた (RUSTSEC-2026-0543) 同じ更新で alice-det-math / alice-serial / alice-zip も main の commit に、alice-ephemeris が入る
 - 依存: alice-text の要求を `"3"` にした (3.0.0、payload は alice-serial の bincode1 で byte は同じ、多言語表の map は順序付き) lock は alice-text 3.0.0 / alice-serial を main の commit に上げ (alice-zip と alice-det-math も main に)、bincode が lock から消えた この crate は 3.0.0 で build と試験が通る (`std,ml,codec,db,text`、73 件)
 - 依存: alice-text の要求を `">=2.0.0, <4"` に広げる (ALICE-Text 3.0.0 への移行の橋、解決は 2 のまま) Text 3.0.0 は保存する payload を alice-serial の bincode1 で書き (byte は同じ)、多言語表の map を順序付きにする この crate は 3.0.0 で build と試験が通る (`std,ml,codec,db,text`、73 件)
@@ -20,6 +22,8 @@ All notable changes to ALICE-Voice will be documented in this file.
 - `db` feature の試験: store を開けない時に何も確かめずに通っていた 開けなければ失敗し、書いた pitch / gain / voicing を範囲で読み戻して比べる 保存先は固定の `/tmp` でなく一時 dir
 
 ### Added
+- 試験 `scripts/test_python_bindings.py`: `python` 拡張を実行中の python 用に debug で build して import し、登録した名前の export と version、codec の quality と rate の検査、200 Hz の純音のピッチ (5 % 以内)、parameter の往復、感情の関数が `NotImplementedError` を出すことを確かめる 8 本 (試験 0 本は失敗) `src/python.rs` の pyclass に `align_of <= 16` の compile 時 assert
+- CI: `python` job (runner の python3 で `python` feature の clippy と上の試験、numpy は venv に入れる)
 - `text` feature: `SpeechHints` / `VoiceMode` / `analyze_for_speech` / `compress_transcript` / `codec_config_from_hints` (ALICE-Text の `voice` feature から移した) transcript を ALICE-Text で圧縮した統計から codec の層 (例外率 0.3 未満で `Parametric`) と品質 (圧縮率 0.3 未満 `High` / 0.6 未満 `Medium` / それ以外 `Low`) を勧める 2 つの関数は同じ判定を共有する 試験: 境界の両側、音素数の切り上げ、2 つの関数の一致と圧縮した transcript の復元、品質ごとの codec の設定
 - CI: `scripts/feature_check.py` が optional feature を 1 つずつ `cargo clippy --lib --features <名前> -- -D warnings` で build する (Cargo.toml の `[features]` から読む、その feature の code だけが出す警告 (捨てた `Result` など) も失敗にする、build した数が 0 なら失敗、self-test 11 通り) CI でまだ空の stub に対して build する feature は理由付きで `.github/feature-check-pending.txt` に書き、`PENDING` と出す 手元の preflight は実物の sibling で全 feature を build する (`scripts/preflight.local.sh`)
 

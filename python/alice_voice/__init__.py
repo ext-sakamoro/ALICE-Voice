@@ -21,9 +21,8 @@ Example:
     >>> params = alice_voice.voice_to_params(audio, sample_rate=16000)
     >>> reconstructed = alice_voice.params_to_voice(params, sample_rate=16000)
     >>>
-    >>> # L3: Semantic encoding
-    >>> semantic = alice_voice.semantic_encode(audio, sample_rate=16000)
-    >>> print(semantic['text'])
+    >>> # Emotion analysis and synthesis are not implemented yet:
+    >>> # alice_voice.emotion_encode / emotion_decode raise NotImplementedError
 
 """
 

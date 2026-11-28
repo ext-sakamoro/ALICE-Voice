@@ -68,6 +68,36 @@ jobs:
         working-directory: ALICE-Voice
         run: python3 scripts/feature_check.py --ci
 
+  python:
+    # the python feature on the runner image's own python3 (no setup-python pin): clippy, then the extension built
+    # (debug, so pyo3's alignment check runs) and imported, the bindings checked against values the script
+    # writes out (a pure tone's pitch) and the unimplemented emotion functions raising; numpy in a venv
+    name: Python bindings (python feature, runner python3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: ALICE-Voice
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ALICE-Voice
+      - name: Clippy (python, lib)
+        working-directory: ALICE-Voice
+        run: |
+          python3 --version
+          PYO3_PYTHON="$(command -v python3)" cargo clippy --locked --lib --features python -- -D warnings
+      - name: numpy in a venv on the runner's python3
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/python" -m pip install --quiet numpy
+      - name: Python binding tests
+        working-directory: ALICE-Voice
+        run: '"$RUNNER_TEMP/venv/bin/python" scripts/test_python_bindings.py'
+
   fmt:
     name: Format
     runs-on: ubuntu-latest

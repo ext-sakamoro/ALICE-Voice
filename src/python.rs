@@ -9,7 +9,7 @@ use pyo3::prelude::*;
 use numpy::{PyArray1, PyReadonlyArray1};
 
 #[cfg(feature = "python")]
-use crate::{EmotionType, ParametricParams, VoiceCodec, VoiceCodecConfig, VoiceQuality};
+use crate::{ParametricParams, VoiceCodec, VoiceCodecConfig, VoiceQuality};
 
 /// Python wrapper for `VoiceCodec`
 #[cfg(feature = "python")]
@@ -28,13 +28,18 @@ impl PyVoiceCodec {
     ///     quality: Quality level ("low", "medium", "high", "ultra")
     #[new]
     #[pyo3(signature = (sample_rate=16000, quality="medium"))]
-    #[allow(clippy::unnecessary_wraps)]
     fn new(sample_rate: u32, quality: &str) -> PyResult<Self> {
+        check_sample_rate(sample_rate)?;
         let q = match quality.to_lowercase().as_str() {
             "low" => VoiceQuality::Low,
+            "medium" => VoiceQuality::Medium,
             "high" => VoiceQuality::High,
             "ultra" => VoiceQuality::Ultra,
-            _ => VoiceQuality::Medium,
+            other => {
+                return Err(pyo3::exceptions::PyValueError::new_err(format!(
+                    "quality must be one of low, medium, high, ultra (got {other:?})"
+                )))
+            }
         };
 
         let mut config = VoiceCodecConfig::for_quality(q);
@@ -77,7 +82,11 @@ fn voice_to_params<'py>(
     audio: PyReadonlyArray1<'py, f32>,
     sample_rate: u32,
 ) -> PyResult<Vec<Py<pyo3::types::PyDict>>> {
+    check_sample_rate(sample_rate)?;
     let samples = audio.as_slice()?;
+    if samples.is_empty() {
+        return Err(pyo3::exceptions::PyValueError::new_err("audio is empty"));
+    }
     let samples_owned: Vec<f32> = samples.to_vec();
 
     let params = crate::layers::parametric::voice_to_params(&samples_owned, sample_rate).map_err(
@@ -124,6 +133,7 @@ fn params_to_voice(
     use crate::codec::pitch::PitchInfo;
     use crate::types::VoiceActivity;
 
+    check_sample_rate(sample_rate)?;
     // Convert Python dicts to ParametricParams
     let parametric_params: Vec<ParametricParams> = params
         .iter()
@@ -185,83 +195,38 @@ fn params_to_voice(
     Ok(PyArray1::from_vec(py, samples))
 }
 
-/// Encode voice to emotion representation
-///
-/// Args:
-///     audio: Audio samples as float32 numpy array
-///     `sample_rate`: Sample rate in Hz
-///
-/// Returns:
-///     Emotion parameters as dict
+/// Emotion analysis is not implemented: ALICE-Voice has no emotion estimator or emotion synthesis yet, so
+/// this raises `NotImplementedError` instead of returning made-up values.
 #[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (audio, sample_rate=16000))]
-#[allow(clippy::needless_pass_by_value)]
-fn emotion_encode<'py>(
-    py: Python<'py>,
-    audio: PyReadonlyArray1<'py, f32>,
-    sample_rate: u32,
-) -> PyResult<Bound<'py, pyo3::types::PyDict>> {
-    let samples = audio.as_slice()?;
-    let num_samples = samples.len();
-
-    // Compute basic energy features
-    let energy: f32 = samples.iter().map(|&s| s * s).sum::<f32>() / samples.len() as f32;
-    let avg_energy = 10.0 * (energy + 1e-10_f32).log10();
-    let avg_pitch = sample_rate as f32 / 80.0; // placeholder: 80 Hz
-
-    let dict = pyo3::types::PyDict::new(py);
-    dict.set_item("emotion", "Neutral")?;
-    dict.set_item("emotion_confidence", 1.0_f32)?;
-    dict.set_item("avg_pitch", avg_pitch)?;
-    dict.set_item("avg_energy", avg_energy)?;
-    dict.set_item("duration_ms", num_samples as u32 * 1000 / sample_rate)?;
-
-    Ok(dict)
+#[allow(unused_variables, clippy::needless_pass_by_value)]
+fn emotion_encode(audio: PyReadonlyArray1<'_, f32>, sample_rate: u32) -> PyResult<()> {
+    Err(pyo3::exceptions::PyNotImplementedError::new_err(
+        "emotion_encode is not implemented: ALICE-Voice has no emotion estimator yet",
+    ))
 }
 
-/// Decode emotion representation to voice
-///
-/// Args:
-///     params: Emotion parameters as dict
-///     `sample_rate`: Sample rate in Hz
-///
-/// Returns:
-///     Audio samples as float32 numpy array
+/// Emotion synthesis is not implemented (see `emotion_encode`); raises `NotImplementedError`.
 #[cfg(feature = "python")]
 #[pyfunction]
 #[pyo3(signature = (params, sample_rate=16000))]
-#[allow(clippy::needless_pass_by_value)]
-fn emotion_decode<'py>(
-    py: Python<'py>,
-    params: Bound<'py, pyo3::types::PyDict>,
-    sample_rate: u32,
-) -> PyResult<Bound<'py, PyArray1<f32>>> {
-    let emotion_str: String = params
-        .get_item("emotion")?
-        .unwrap_or_else(|| pyo3::types::PyString::new(py, "Neutral").into_any())
-        .extract()?;
+#[allow(unused_variables, clippy::needless_pass_by_value)]
+fn emotion_decode(params: Bound<'_, pyo3::types::PyDict>, sample_rate: u32) -> PyResult<()> {
+    Err(pyo3::exceptions::PyNotImplementedError::new_err(
+        "emotion_decode is not implemented: ALICE-Voice has no emotion synthesis yet",
+    ))
+}
 
-    let _emotion = match emotion_str.to_lowercase().as_str() {
-        "happy" => EmotionType::Happy,
-        "sad" => EmotionType::Sad,
-        "angry" => EmotionType::Angry,
-        "fearful" => EmotionType::Fearful,
-        "surprised" => EmotionType::Surprised,
-        "disgusted" => EmotionType::Disgusted,
-        _ => EmotionType::Neutral,
-    };
-
-    let duration_ms: u32 = params
-        .get_item("duration_ms")?
-        .ok_or_else(|| PyErr::new::<pyo3::exceptions::PyKeyError, _>("duration_ms"))?
-        .extract()?;
-
-    // Synthesize silence of the requested duration (placeholder)
-    let num_samples = (u64::from(sample_rate) * u64::from(duration_ms) / 1000) as usize;
-    let samples = vec![0.0_f32; num_samples];
-
-    Ok(PyArray1::from_vec(py, samples))
+/// The codec's frame size is a fraction of the sample rate and the decoders divide by it, so 0 is refused
+#[cfg(feature = "python")]
+fn check_sample_rate(sample_rate: u32) -> PyResult<()> {
+    if sample_rate == 0 {
+        return Err(pyo3::exceptions::PyValueError::new_err(
+            "sample_rate must be positive",
+        ));
+    }
+    Ok(())
 }
 
 /// Get library version
@@ -270,6 +235,12 @@ fn emotion_decode<'py>(
 const fn version() -> &'static str {
     crate::VERSION
 }
+
+// CPython allocates every object (and the pyclass contents inside it) on a 16-byte boundary; a pyclass
+// whose contents need a larger alignment is undefined behaviour (debug builds abort with a misaligned
+// pointer dereference, release builds run silently on a misaligned address). Hold such data in a Box.
+#[cfg(feature = "python")]
+const _: () = assert!(core::mem::align_of::<PyVoiceCodec>() <= 16);
 
 /// Python module definition
 #[cfg(feature = "python")]
