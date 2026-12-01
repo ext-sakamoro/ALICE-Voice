@@ -5,6 +5,7 @@ All notable changes to ALICE-Voice will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- CI: 公開文の検査 (`scripts/public_text.sh` / `.github/workflows/public-text.yml` / `scripts/test_public_text.py`) を ALICE-Audit の版にそろえ、検査器の pin を ALICE-Law a5824065 に上げた 枝の最初の push はその push が新しく公開する commit だけを読む
 - Python の `emotion_encode` / `emotion_decode` は作り物の値 (常に "Neutral"、固定のピッチ、無音) を返す代わりに `NotImplementedError` を出す ALICE-Voice にはまだ感情の推定も合成も無い
 - Python の `VoiceCodec` は未知の `quality` を黙って medium にせず `ValueError`、`sample_rate` 0 と空の音声は `ValueError`
 - lock: alice-text を main の a43d216 に上げ (chrono を外し日時は alice-ephemeris の暦、保存する payload は同じ)、chrono が lock から消えた (RUSTSEC-2026-0543) 同じ更新で alice-det-math / alice-serial / alice-zip も main の commit に、alice-ephemeris が入る
