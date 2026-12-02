@@ -5,6 +5,7 @@ All notable changes to ALICE-Voice will be documented in this file.
 ## [Unreleased]
 
 ### Changed
+- CI: 試験の step を `cargo test --lib --tests` にした (以前は `--lib` だけで、`tests/integration_tests.rs` はどの workflow でも走っていなかった) preflight を作り直した
 - CI: 公開文の検査 (`scripts/public_text.sh` / `.github/workflows/public-text.yml` / `scripts/test_public_text.py`) を ALICE-Audit の版にそろえ、検査器の pin を ALICE-Law a5824065 に上げた 枝の最初の push はその push が新しく公開する commit だけを読む
 - Python の `emotion_encode` / `emotion_decode` は作り物の値 (常に "Neutral"、固定のピッチ、無音) を返す代わりに `NotImplementedError` を出す ALICE-Voice にはまだ感情の推定も合成も無い
 - Python の `VoiceCodec` は未知の `quality` を黙って medium にせず `ValueError`、`sample_rate` 0 と空の音声は `ValueError`
