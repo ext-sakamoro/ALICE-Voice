@@ -80,8 +80,8 @@ dependencies = [
 
 [[package]]
 name = "alice-text"
-version = "3.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#92972e1dabaaa315839e23fec9f2051666ebd1a9"
+version = "4.0.0"
+source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#e8d973f39c884c0ac7b34add0df81463b600a936"
 dependencies = [
  "alice-ephemeris",
  "alice-serial",
@@ -89,7 +89,6 @@ dependencies = [
  "clap",
  "lzma-rs",
  "memmap2",
- "mimalloc",
  "rayon",
  "regex",
  "serde",
@@ -683,15 +682,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6d2cec3eae94f9f509c767b45932f1ada8350c4bdb85af2fcab4a3c14807981"
 
 [[package]]
-name = "libmimalloc-sys"
-version = "0.1.49"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
-dependencies = [
- "cc",
-]
-
-[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -739,15 +729,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6b0ca1155a9ecc25aa12e8313a119f32edf0255fea2f44839c4ac0a12b2ac157"
 dependencies = [
  "libc",
-]
-
-[[package]]
-name = "mimalloc"
-version = "0.1.52"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
-dependencies = [
- "libmimalloc-sys",
 ]
 
 [[package]]
