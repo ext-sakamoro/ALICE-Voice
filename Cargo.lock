@@ -51,12 +51,12 @@ dependencies = [
 [[package]]
 name = "alice-det-math"
 version = "0.6.1"
-source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#c86edd204491e655e911f02adc10cdc10a1ed40d"
+source = "git+https://github.com/ext-sakamoro/ALICE-DetMath?branch=main#75fc0145175055dd724842187684f54169959fbe"
 
 [[package]]
 name = "alice-ephemeris"
 version = "0.1.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Ephemeris?branch=main#f3b48208bfc50f4dbdae6abe1970af1e49e0f796"
+source = "git+https://github.com/ext-sakamoro/ALICE-Ephemeris?branch=main#61ea442ee89a87df66f412676f67fc7dc318dd21"
 dependencies = [
  "alice-det-math",
 ]
@@ -73,7 +73,7 @@ dependencies = [
 [[package]]
 name = "alice-serial"
 version = "0.2.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Serial?branch=main#7899261f6b291edaa2a881838475f7bb49806d94"
+source = "git+https://github.com/ext-sakamoro/ALICE-Serial?branch=main#24d68eece8d057362bc467b2a0acef88e55802b9"
 dependencies = [
  "serde",
 ]
@@ -81,7 +81,7 @@ dependencies = [
 [[package]]
 name = "alice-text"
 version = "3.0.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#a43d2161a8ee3fb97f3587933b815e9193c709bd"
+source = "git+https://github.com/ext-sakamoro/ALICE-Text?branch=main#92972e1dabaaa315839e23fec9f2051666ebd1a9"
 dependencies = [
  "alice-ephemeris",
  "alice-serial",
@@ -119,7 +119,7 @@ dependencies = [
 [[package]]
 name = "alice-zip"
 version = "0.12.0"
-source = "git+https://github.com/ext-sakamoro/ALICE-Zip?branch=main#4e4c2e6da4977d8d9128588085898447fff09772"
+source = "git+https://github.com/ext-sakamoro/ALICE-Zip?branch=main#963b047fb6909c5029b4d25c99005f612b2e4d07"
 dependencies = [
  "alice-det-math",
  "crc",
@@ -1059,8 +1059,6 @@ version = "0.8.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e058c7de0b26af77780c769414d6257830bb240f3c38477dbc2c16e5f54d6d4c"
 dependencies = [
- "libc",
- "rand_chacha",
  "rand_core",
 ]
 
@@ -1079,9 +1077,6 @@ name = "rand_core"
 version = "0.6.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
-dependencies = [
- "getrandom 0.2.17",
-]
 
 [[package]]
 name = "rawpointer"
