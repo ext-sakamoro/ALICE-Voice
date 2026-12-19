@@ -51,6 +51,7 @@
 pub mod api;
 pub mod codec;
 pub mod layers;
+pub mod metrics;
 pub mod noise;
 pub mod simd;
 pub mod types;
