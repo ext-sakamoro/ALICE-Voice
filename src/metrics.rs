@@ -1011,6 +1011,28 @@ pub fn boundaries_from_voicing(voicing: &[bool]) -> Vec<usize> {
 /// number. Build one with the `with_` and `expecting_` methods, which exist
 /// because the struct is `#[non_exhaustive]` and so cannot be written as a
 /// literal from outside this crate.
+///
+/// # Why most of these are ceilings, and what guards the other direction
+///
+/// A ceiling alone passes anything that makes a distance *smaller* than it
+/// should be, and the smallest a distance can be is what a measurement of a
+/// signal against itself returns. So for each ceiling the question is: what
+/// would a defect that shrinks this distance look like, and what catches it?
+///
+/// | Term | A defect that shrinks it | What catches it |
+/// |---|---|---|
+/// | `max_envelope_lsd_db` | the distance is measured against the reference instead of the reconstruction, reading 0 dB | **not a floor.** Zero is the legitimate ideal for a perfect codec, so a floor would forbid success. The wiring mutation `envelope-ignores-test` plus the separation from silence and from noise is what catches it |
+/// | `max_f0_cent_rms` | the reconstruction's F0 is read off the reference's frame, reading 0 cents | **not a floor**, same reason. The mutation `f0-ignores-test` |
+/// | `max_false_voiced_rate` / `max_false_unvoiced_rate` | the reconstruction's voicing is copied from the reference, so both rates read 0 | **not a floor**, same reason. The mutation `voicing-copies-reference`, and the empty-population rule, which makes an unexercised side `None` rather than zero |
+/// | `max_boundary_step_ratio` | the output is *flatter* at its frame boundaries than the input, which is this codec's actual defect | ⚠️ **a floor**, [`FidelityGate::min_boundary_step_ratio`]. Zero is not the ideal here: the quantity is centred on one by construction, so both directions are departures |
+/// | `max_vuv_step_db` | the reference's own level step is not subtracted, so the term reports the reconstruction's absolute step | **not a floor**: zero is the ideal. An exactness assert is what catches it, because a signal compared with itself has an excess of identically zero whatever its own step is. The mutation `vuv-step-ignores-reference` |
+///
+/// So one of the five wants a floor and four do not, and the reason is the
+/// same in all five cases: a floor belongs on a quantity whose ideal value is
+/// not zero. For the other four the dual is a wiring mutation, because the
+/// failure being guarded against is a measurement that never looked at the
+/// reconstruction at all. Every mutation named above is in
+/// `scripts/metrics_mutation_record.tsv` with the tests it turns red.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]
 pub struct FidelityGate {
@@ -1037,6 +1059,21 @@ pub struct FidelityGate {
     pub max_false_unvoiced_rate: Option<f32>,
     /// Upper bound on the largest frame-boundary step ratio.
     pub max_boundary_step_ratio: Option<f32>,
+    /// Lower bound on the *mean* frame-boundary step ratio.
+    ///
+    /// The dual of the bound above, and the one that catches the defect this
+    /// codec actually has. A synthesis filter that starts each frame from rest
+    /// makes the output *flatter* at its frame boundaries than the input is,
+    /// not jumpier, so the ratio goes toward zero and sails under any ceiling.
+    ///
+    /// The quantity is centred on one by construction, not by choice: each
+    /// signal's boundary steps are divided by that same signal's median
+    /// interior step, so a signal whose boundaries are not special has a mean
+    /// ratio near one. How far below one is still acceptable is **not**
+    /// derived, which is why this stays `None` in a committed gate; the test
+    /// `the_frame_boundary_floor_catches_what_a_ceiling_cannot` declares it at
+    /// the construction's centre to show the term has a tooth at all.
+    pub min_boundary_step_ratio: Option<f32>,
     /// Upper bound on the excess level step at a voiced/unvoiced boundary, in
     /// decibels.
     pub max_vuv_step_db: Option<f32>,
@@ -1056,6 +1093,7 @@ impl FidelityGate {
             max_false_voiced_rate: None,
             max_false_unvoiced_rate: None,
             max_boundary_step_ratio: None,
+            min_boundary_step_ratio: None,
             max_vuv_step_db: None,
         }
     }
@@ -1111,6 +1149,15 @@ impl FidelityGate {
         self
     }
 
+    /// Declare a lower bound on the smallest frame-boundary step ratio.
+    ///
+    /// See [`FidelityGate::min_boundary_step_ratio`] for why this dual exists.
+    #[must_use]
+    pub const fn with_min_boundary_step_ratio(mut self, v: f32) -> Self {
+        self.min_boundary_step_ratio = Some(v);
+        self
+    }
+
     /// Declare an upper bound on the excess level step at a voiced/unvoiced
     /// boundary, in decibels.
     #[must_use]
@@ -1152,6 +1199,8 @@ impl FidelityGate {
                 count: got,
                 value: None,
                 threshold: None,
+                floor: None,
+                constrained: want.is_some(),
                 pass,
                 note,
             });
@@ -1170,60 +1219,101 @@ impl FidelityGate {
         );
         count_term("count/vuv", report.vuv_step_db.count, self.expect_vuv_count);
 
-        let mut bound =
-            |name: &'static str, value: Option<f32>, limit: Option<f32>, count: usize| {
-                let (pass, note) = match (value, limit) {
-                    (_, None) => (true, "no threshold derived; measured only".to_string()),
-                    (None, Some(_)) => (
-                        false,
-                        "a threshold is declared but the term produced no value".to_string(),
-                    ),
-                    (Some(v), Some(l)) => (v <= l, format!("{v:.4} against a limit of {l:.4}")),
-                };
-                terms.push(TermOutcome {
-                    term: name,
-                    count,
-                    value,
-                    threshold: limit,
-                    pass,
-                    note,
-                });
+        // A term is bounded above, below, or both. A one-sided upper bound
+        // passes anything that makes the distance smaller than it should be,
+        // including a measurement that compared a signal with itself, so a
+        // term whose ideal value is not zero is bounded on both sides.
+        let mut bound = |name: &'static str,
+                         value: Option<f32>,
+                         ceiling: Option<f32>,
+                         floor: Option<f32>,
+                         count: usize| {
+            let (pass, note) = match value {
+                None if ceiling.is_some() || floor.is_some() => (
+                    false,
+                    "a threshold is declared but the term produced no value".to_string(),
+                ),
+                None => (true, "no threshold derived; measured only".to_string()),
+                Some(v) => match (ceiling, floor) {
+                    (None, None) => (true, format!("{v:.4}; no threshold derived, measured only")),
+                    (Some(c), None) => (v <= c, format!("{v:.4} against a ceiling of {c:.4}")),
+                    (None, Some(f)) => (v >= f, format!("{v:.4} against a floor of {f:.4}")),
+                    (Some(c), Some(f)) => {
+                        (v <= c && v >= f, format!("{v:.4} inside [{f:.4}, {c:.4}]"))
+                    }
+                },
             };
+            terms.push(TermOutcome {
+                term: name,
+                count,
+                value,
+                threshold: ceiling,
+                floor,
+                constrained: ceiling.is_some() || floor.is_some(),
+                pass,
+                note,
+            });
+        };
 
         bound(
             "envelope/lsd_db_mean",
             (report.envelope_lsd_db.count > 0).then_some(report.envelope_lsd_db.mean),
             self.max_envelope_lsd_db,
+            None,
             report.envelope_lsd_db.count,
         );
         bound(
             "f0/cent_rms",
             (report.f0_cent.count > 0).then_some(report.f0_cent.rms),
             self.max_f0_cent_rms,
+            None,
             report.f0_cent.count,
         );
         bound(
             "voicing/false_voiced_rate",
             report.false_voiced.rate(),
             self.max_false_voiced_rate,
+            None,
             report.false_voiced.population,
         );
         bound(
             "voicing/false_unvoiced_rate",
             report.false_unvoiced.rate(),
             self.max_false_unvoiced_rate,
+            None,
             report.false_unvoiced.population,
         );
+        // Two terms, not one, and on two different statistics. A ceiling on
+        // the largest ratio catches a jump at a single boundary. A floor on
+        // the mean catches the opposite defect, a reconstruction systematically
+        // flatter at its frame boundaries than a signal without frame
+        // structure would be; that is the one an upper bound cannot see.
+        //
+        // ⚠️ The floor is on the mean and not on the smallest ratio. The
+        // smallest is useless as a floor: a boundary can land on a stationary
+        // point of the waveform by coincidence of phase, so a clean input's own
+        // smallest ratio runs below a defective reconstruction's. Measured on
+        // the voiced probe: the input's smallest ratio is 0.0070 against the
+        // reconstruction's 0.0104, while the means are 1.3369 against 0.0461.
         bound(
             "boundary/step_ratio_max",
             (report.boundary_step_test.count > 0).then_some(report.boundary_step_test.max),
             self.max_boundary_step_ratio,
+            None,
+            report.boundary_step_test.count,
+        );
+        bound(
+            "boundary/step_ratio_mean",
+            (report.boundary_step_test.count > 0).then_some(report.boundary_step_test.mean),
+            None,
+            self.min_boundary_step_ratio,
             report.boundary_step_test.count,
         );
         bound(
             "vuv/level_step_db_max",
             (report.vuv_step_db.count > 0).then_some(report.vuv_step_db.max),
             self.max_vuv_step_db,
+            None,
             report.vuv_step_db.count,
         );
 
@@ -1241,8 +1331,16 @@ pub struct TermOutcome {
     pub count: usize,
     /// The value compared, if the term produced one.
     pub value: Option<f32>,
-    /// The threshold it was compared against, if one is declared.
+    /// The ceiling it was compared against, if one is declared.
     pub threshold: Option<f32>,
+    /// The floor it was compared against, if one is declared.
+    pub floor: Option<f32>,
+    /// Whether anything actually bound this term: a declared expected count
+    /// for a count term, or a declared ceiling or floor for a value term.
+    ///
+    /// A term that passed with this `false` was measured and printed, not
+    /// checked. [`GateOutcome::measured_only`] lists them.
+    pub constrained: bool,
     /// Whether the term passed.
     pub pass: bool,
     /// Why, in one line.
@@ -1268,6 +1366,31 @@ impl GateOutcome {
         self.terms
             .iter()
             .filter(|t| !t.pass)
+            .map(|t| t.term)
+            .collect()
+    }
+
+    /// Names of the terms that passed without anything bounding them.
+    ///
+    /// The dual of [`GateOutcome::failures`], and it exists so that an honest
+    /// one-line summary costs the same as a flattering one. A caller with only
+    /// a failure list prints "passed" for a verdict in which half the terms
+    /// were merely measured; with both lists it can say which.
+    #[must_use]
+    pub fn measured_only(&self) -> Vec<&'static str> {
+        self.terms
+            .iter()
+            .filter(|t| t.pass && !t.constrained)
+            .map(|t| t.term)
+            .collect()
+    }
+
+    /// Names of the terms that passed and were actually bounded.
+    #[must_use]
+    pub fn checked(&self) -> Vec<&'static str> {
+        self.terms
+            .iter()
+            .filter(|t| t.pass && t.constrained)
             .map(|t| t.term)
             .collect()
     }
@@ -1402,9 +1525,16 @@ pub mod probe {
         vec![0.0; len]
     }
 
-    /// A voiced / unvoiced / voiced probe whose three segments carry the same
-    /// root-mean-square level, so that any level step the meter reads across a
-    /// segment join was introduced by the codec and not by the probe.
+    /// A voiced / unvoiced / voiced probe, with the level of each kind of
+    /// segment given separately.
+    ///
+    /// With `voiced_rms == unvoiced_rms` the probe itself makes no level step
+    /// at a join, so whatever step the meter reads there was introduced by the
+    /// codec. ⚠️ That also makes the meter's subtraction of the reference's own
+    /// step an identity, so a probe of that shape cannot tell whether the
+    /// subtraction happens at all. The second shape, with the two levels
+    /// deliberately apart, is the one that can: see
+    /// `the_level_step_term_is_measured_against_the_reference_not_the_output`.
     ///
     /// Returns the signal and the sample indices of the two joins.
     #[must_use]
@@ -1412,11 +1542,12 @@ pub mod probe {
         sample_rate: u32,
         segment_len: usize,
         f0_hz: f32,
-        target_rms: f32,
+        voiced_rms: f32,
+        unvoiced_rms: f32,
     ) -> (Vec<f32>, [usize; 2]) {
-        let a = voiced(sample_rate, segment_len, f0_hz, target_rms);
-        let b = unvoiced(sample_rate, segment_len, 777, target_rms);
-        let c = voiced(sample_rate, segment_len, f0_hz, target_rms);
+        let a = voiced(sample_rate, segment_len, f0_hz, voiced_rms);
+        let b = unvoiced(sample_rate, segment_len, 777, unvoiced_rms);
+        let c = voiced(sample_rate, segment_len, f0_hz, voiced_rms);
         let mut out = Vec::with_capacity(segment_len * 3);
         out.extend_from_slice(&a);
         out.extend_from_slice(&b);

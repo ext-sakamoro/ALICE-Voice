@@ -281,7 +281,7 @@ fn voiced_unvoiced_boundary_level_step() {
     // Segment joins are placed on frame starts: with 50 % overlap exactly one
     // frame straddles each join, and the frames either side of it are pure.
     const SEG: usize = HOP * 7;
-    let (reference, joins) = probe::voiced_unvoiced_voiced(SR, SEG, F0, PROBE_RMS);
+    let (reference, joins) = probe::voiced_unvoiced_voiced(SR, SEG, F0, PROBE_RMS, PROBE_RMS);
     let frames = 1 + (reference.len() - FRAME) / HOP;
     // The straddling frame at each join, derived from the layout.
     let mixed: Vec<usize> = joins.iter().map(|&s| s / HOP - 1).collect();
@@ -374,5 +374,206 @@ fn a_declared_zero_count_is_the_only_zero_that_passes() {
     assert!(
         wrong.check(&report).failures().contains(&"count/vuv"),
         "a count of zero against an expectation of two must fail"
+    );
+}
+
+/// The level-step term measures the reconstruction's step **against the step
+/// the reference itself makes**, and this is the test that says so.
+///
+/// ⚠️ The equal-level probe cannot say it. There the reference's own step is
+/// zero, so subtracting it is an identity and a meter that forgot the
+/// subtraction reads exactly the same number. The sample that makes the
+/// subtraction observable is a probe whose own segments differ in level, and
+/// the assertion that pins it is exact rather than a tolerance: comparing a
+/// signal with itself, the excess over the reference's own step is identically
+/// zero, whatever that step is.
+#[test]
+fn the_level_step_term_is_measured_against_the_reference_not_the_output() {
+    let config = RoundTripConfig::on_codec_layout(FrameLayout::new(FRAME, HOP), SR).unwrap();
+    const SEG: usize = HOP * 7;
+    // The unvoiced segment is a quarter of the amplitude of the voiced ones,
+    // so the probe itself steps by 20*log10(1/4) = -12.04 dB at each join.
+    const UNVOICED_RMS: f32 = PROBE_RMS / 4.0;
+    let (reference, joins) = probe::voiced_unvoiced_voiced(SR, SEG, F0, PROBE_RMS, UNVOICED_RMS);
+    let mixed: Vec<usize> = joins.iter().map(|&s| s / HOP - 1).collect();
+
+    println!();
+    let self_report = round_trip_report(&reference, &reference, &config, &mixed).unwrap();
+    assert_eq!(
+        self_report.vuv_step_db.count,
+        mixed.len(),
+        "both joins measured"
+    );
+    let own_step = self_report.ref_level_db[7].unwrap() - self_report.ref_level_db[5].unwrap();
+    println!(
+        "the probe's own level step across the first join is {own_step:+.2} dB          (frames 5 to 7, both wholly inside a segment)"
+    );
+    assert!(
+        own_step < -6.0,
+        "the probe must make a real level step of its own, or the subtraction this test is          about is an identity and the test proves nothing; it stepped {own_step:+.2} dB"
+    );
+    println!(
+        "compared with itself, the excess over that step is max {:.6} dB over {} boundaries",
+        self_report.vuv_step_db.max, self_report.vuv_step_db.count
+    );
+    assert!(
+        self_report.vuv_step_db.max < 1e-4,
+        "a signal compared with itself has no excess level step at any boundary, whatever the          signal's own step is; it read {:.6} dB",
+        self_report.vuv_step_db.max
+    );
+
+    // And the term still reads the codec's own contribution on this probe.
+    let params = alice_voice::voice_to_params(&reference, SR).expect("analysis");
+    let decoded = alice_voice::params_to_voice(&params, SR);
+    let report = round_trip_report(&reference, &decoded, &config, &mixed).unwrap();
+    println!(
+        "against the codec on the same probe: excess level step n={} mean {:.3} max {:.3} dB",
+        report.vuv_step_db.count, report.vuv_step_db.mean, report.vuv_step_db.max
+    );
+    assert_eq!(report.vuv_step_db.count, mixed.len());
+}
+
+/// The frame-boundary term is bounded on both sides, and the floor is the one
+/// that catches this codec.
+///
+/// The floor is not a number anyone chose: it is the quietest frame boundary
+/// the *input* produces, measured at the same sample positions. A
+/// reconstruction flatter than that is flatter than the input ever is.
+#[test]
+fn the_frame_boundary_floor_catches_what_a_ceiling_cannot() {
+    let config = RoundTripConfig::on_codec_layout(FrameLayout::new(FRAME, HOP), SR).unwrap();
+    let reference = probe::voiced(SR, LEN, F0, PROBE_RMS);
+    let params = alice_voice::voice_to_params(&reference, SR).expect("analysis");
+    let decoded = alice_voice::params_to_voice(&params, SR);
+    let report = round_trip_report(&reference, &decoded, &config, &[]).unwrap();
+
+    println!();
+    println!(
+        "frame-boundary step ratio over {} boundaries:\n  reference      min {:.4} mean {:.4} max {:.4}\n  reconstruction min {:.4} mean {:.4} max {:.4}",
+        report.boundary_step_test.count,
+        report.boundary_step_ref.min,
+        report.boundary_step_ref.mean,
+        report.boundary_step_ref.max,
+        report.boundary_step_test.min,
+        report.boundary_step_test.mean,
+        report.boundary_step_test.max,
+    );
+
+    // The floor goes on the mean, not on the smallest ratio. The smallest is
+    // not usable as a floor: a frame boundary can land on a stationary point of
+    // the waveform by coincidence of phase, so the clean input's own smallest
+    // ratio runs *below* the defective reconstruction's. This assertion is what
+    // records that, so the choice of statistic is not just a comment.
+    assert!(
+        report.boundary_step_ref.min < report.boundary_step_test.min,
+        "the input's smallest boundary ratio ({:.4}) is expected to run below the \
+         reconstruction's ({:.4}), which is why the floor is not placed on the smallest",
+        report.boundary_step_ref.min,
+        report.boundary_step_test.min
+    );
+
+    // The floor is the centre the construction fixes rather than a number
+    // anyone chose: each signal's boundary steps are divided by that same
+    // signal's median interior step, so a signal whose boundaries are not
+    // special has a mean ratio near one.
+    let floor = 1.0f32;
+    let ceiling = report.boundary_step_ref.max;
+    assert!(
+        report.boundary_step_ref.mean >= floor,
+        "the input itself must clear the floor the construction centres on, or it is the floor \
+         that is wrong and not the reconstruction; the input read {:.4}",
+        report.boundary_step_ref.mean
+    );
+    println!(
+        "floor from the construction: {floor:.4} (the input reads {:.4}, the reconstruction {:.4}); ceiling from the input: {ceiling:.4}",
+        report.boundary_step_ref.mean, report.boundary_step_test.mean
+    );
+
+    // A ceiling alone passes. That is the whole point.
+    let ceiling_only = FidelityGate::new()
+        .expecting_counts(None, None, None, Some(0))
+        .with_max_boundary_step_ratio(ceiling);
+    let one_sided = ceiling_only.check(&report);
+    println!(
+        "with a ceiling only: {} (failures {:?})",
+        if one_sided.pass { "pass" } else { "FAIL" },
+        one_sided.failures()
+    );
+    assert!(
+        one_sided.pass,
+        "a ceiling alone passes this reconstruction, which is why the floor is needed"
+    );
+
+    // Adding the floor catches it.
+    let two_sided = ceiling_only.with_min_boundary_step_ratio(floor);
+    let outcome = two_sided.check(&report);
+    println!(
+        "with both sides: {} (failures {:?})",
+        if outcome.pass { "pass" } else { "FAIL" },
+        outcome.failures()
+    );
+    assert!(
+        !outcome.pass,
+        "the reconstruction is systematically flatter at its frame boundaries than a signal \
+         without frame structure is, so a two-sided bound must fail it"
+    );
+    assert!(outcome.failures().contains(&"boundary/step_ratio_mean"));
+    assert!(
+        !outcome.failures().contains(&"boundary/step_ratio_max"),
+        "and it is the floor that catches it, not the ceiling"
+    );
+}
+
+/// An honest summary has to be as cheap to print as a flattering one.
+#[test]
+fn measured_only_is_the_dual_of_failures() {
+    let config = RoundTripConfig::on_codec_layout(FrameLayout::new(FRAME, HOP), SR).unwrap();
+    let reference = probe::voiced(SR, LEN, F0, PROBE_RMS);
+    let params = alice_voice::voice_to_params(&reference, SR).expect("analysis");
+    let decoded = alice_voice::params_to_voice(&params, SR);
+    let report = round_trip_report(&reference, &decoded, &config, &[]).unwrap();
+
+    let counts_only = FidelityGate::new().expecting_counts(
+        Some(FRAMES),
+        Some(report.f0_cent.count),
+        Some(FRAMES - 1),
+        Some(0),
+    );
+    let outcome = counts_only.check(&report);
+    println!();
+    println!(
+        "verdict        {}",
+        if outcome.pass { "pass" } else { "FAIL" }
+    );
+    println!("failures       {:?}", outcome.failures());
+    println!("checked        {:?}", outcome.checked());
+    println!("measured only  {:?}", outcome.measured_only());
+
+    assert!(outcome.pass, "the counts are what the layout gives");
+    assert!(outcome.failures().is_empty());
+    // Every distance term passed without anything bounding it, and the summary
+    // has to be able to say so.
+    assert_eq!(
+        outcome.measured_only(),
+        vec![
+            "envelope/lsd_db_mean",
+            "f0/cent_rms",
+            "voicing/false_voiced_rate",
+            "voicing/false_unvoiced_rate",
+            "boundary/step_ratio_max",
+            "boundary/step_ratio_mean",
+            "vuv/level_step_db_max",
+        ],
+        "a verdict of pass with seven unbounded terms must be visible as such"
+    );
+    assert_eq!(
+        outcome.checked(),
+        vec!["count/envelope", "count/f0", "count/boundary", "count/vuv"],
+        "only the counts were actually checked"
+    );
+    assert_eq!(
+        outcome.measured_only().len() + outcome.checked().len() + outcome.failures().len(),
+        outcome.terms.len(),
+        "every term is in exactly one of the three lists"
     );
 }

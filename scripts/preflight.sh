@@ -829,6 +829,12 @@ step "ci.yml / test: Test the bridges"
 ( export CARGO_TERM_COLOR="always"; cargo test --locked --lib --no-default-features --features std,ml,codec,db,text )
 )
 
+step "ci.yml / test: Mutations against the reconstruction-error meter"
+(
+  gh_step ci.yml.test
+( export CARGO_TERM_COLOR="always"; python3 scripts/metrics_mutations.py )
+)
+
 step "security-audit.yml / audit: Run cargo audit"
 (
   gh_step security-audit.yml.audit
