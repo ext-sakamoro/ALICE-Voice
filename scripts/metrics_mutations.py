@@ -4,9 +4,16 @@
 各変異 (実装を壊す / 配線を外す) を 1 つずつ入れて計器の試験を走らせ、**どの試験が
 red になったか**を `scripts/metrics_mutation_record.tsv` と突き合わせる。
 
-    scripts/metrics_mutations.py            記録と突き合わせる (既定)
+    scripts/metrics_mutations.py            記録と突き合わせる (既定、変異を全部走らせる)
     scripts/metrics_mutations.py --record   記録を書き直す (変異や試験を足した時だけ)
     scripts/metrics_mutations.py --list     変異の一覧を出すだけ (走らせない)
+    scripts/metrics_mutations.py --verify-record
+        記録の**形**だけを cargo なしで確かめる (全 push で走らせる用)
+
+⚠️⚠️ `--verify-record` は「変異が今も red である」ことを確かめ**ない** 確かめるのは
+記録が表と 1 対 1 に対応していて空でないことだけ 重い本体は path filter で絞るので、
+**本体が走らなかった push を「変異は red」と読んではいけない** 走らなかったことは
+「測り直していない」であって「通った」ではない
 
 ⚠️ 原本は**メモリに持って**書き戻し、sha256 で復元を照合する `git show HEAD:<file>` から
 復元してはいけない: 同じ file の未 commit の変更を黙って捨てることになる。
@@ -210,15 +217,82 @@ def run_tests() -> tuple[int, int, set[str]]:
     return passed, failed, set(FAILED.findall(out))
 
 
+def verify_record() -> int:
+    """記録の形だけを確かめる (cargo を走らせない)。
+
+    ⚠️ これは「変異が今も red である」ことの確認ではない 本体が走らなかった push で
+    この検査だけが通っても、変異の状態については何も言えない。
+    """
+    if not RECORD.exists():
+        print(f"metrics_mutations: {RECORD.relative_to(ROOT)} が無い", file=sys.stderr)
+        return 1
+    lines = [ln for ln in RECORD.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not lines or not lines[0].startswith("#"):
+        print("metrics_mutations: 記録に見出し行が無い", file=sys.stderr)
+        return 1
+    rows = [ln.split("\t") for ln in lines[1:]]
+    if not rows:
+        print("metrics_mutations: 記録が空: 何も確かめていない", file=sys.stderr)
+        return 1
+    if len(rows) != len(MUTATIONS):
+        print(
+            f"metrics_mutations: 記録の行数 {len(rows)} が変異の数 {len(MUTATIONS)} と違う",
+            file=sys.stderr,
+        )
+        return 1
+    bad = 0
+    for row, (ident, kind, expect, *_rest) in zip(rows, MUTATIONS):
+        if len(row) != 4:
+            print(f"metrics_mutations: 列が 4 でない行: {row}", file=sys.stderr)
+            bad += 1
+            continue
+        got_ident, got_kind, got_verdict, got_red = row
+        if got_ident != ident or got_kind != kind:
+            print(
+                f"metrics_mutations: 記録の {got_ident}/{got_kind} が表の {ident}/{kind} と違う",
+                file=sys.stderr,
+            )
+            bad += 1
+        if got_verdict != expect:
+            print(
+                f"metrics_mutations: {ident}: 記録は {got_verdict}、表の宣言は {expect}",
+                file=sys.stderr,
+            )
+            bad += 1
+        if got_verdict == "red" and got_red == "-":
+            print(
+                f"metrics_mutations: {ident}: red なのに red になった試験が 1 本も無い",
+                file=sys.stderr,
+            )
+            bad += 1
+    if bad:
+        return 1
+    print(
+        f"metrics_mutations: 記録の形は正しい ({len(rows)} mutations, "
+        f"{sum(1 for r in rows if r[2] == 'red')} red, "
+        f"{sum(1 for r in rows if r[2] == 'survived')} declared survivor(s)) "
+        "⚠️ 変異を走らせていないので、今も red かは確かめていない"
+    )
+    return 0
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--record", action="store_true", help="記録を書き直す")
     ap.add_argument("--list", action="store_true", help="変異の一覧だけ出す")
+    ap.add_argument(
+        "--verify-record",
+        action="store_true",
+        help="記録の形だけを cargo なしで確かめる (変異は走らせない)",
+    )
     args = ap.parse_args()
 
     if not MUTATIONS:
         print("metrics_mutations: 変異が 0 件: 何も確かめていない", file=sys.stderr)
         return 1
+
+    if args.verify_record:
+        return verify_record()
 
     if args.list:
         for ident, kind, expect, what, _, _, why in MUTATIONS:

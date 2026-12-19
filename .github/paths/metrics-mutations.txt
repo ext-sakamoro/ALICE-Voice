@@ -1,0 +1,37 @@
+# the paths that run the `mutations` job of .github/workflows/ci.yml
+# (scripts/changed_paths.py decide)
+#
+# The job applies each mutation in scripts/metrics_mutations.py and runs the
+# test suite once per mutation, so it is narrowed to the code whose change can
+# alter which tests go red. It is not narrowed to the meter alone: the meter's
+# own tests put a probe through the codec, so a change to the codec moves the
+# baseline and can make the committed record stale.
+#
+# ⚠️ Extending the meter to reach further into the crate means adding the paths
+# it reaches here. The parts deliberately left out are the ones no test in
+# src/metrics.rs or tests/round_trip_meter.rs executes: src/noise.rs,
+# src/simd/**, src/ffi.rs, src/python.rs and the src/*_bridge.rs files.
+#
+# ⚠️ A push that touches none of these does not run the job, and a job that did
+# not run has not shown the mutations to be red. The always-on check is the
+# `--verify-record` step of the Test job, which compares the record with the
+# mutation table and says in its own output that it ran no mutations.
+
+# the meter itself and its end-to-end run
+src/metrics.rs
+tests/round_trip_meter.rs
+
+# the harness and the record it is compared with
+scripts/metrics_mutations.py
+scripts/metrics_mutation_record.tsv
+
+# the code the meter's own tests execute, which fixes the baseline
+src/lib.rs
+src/api.rs
+src/types.rs
+src/layers/**
+src/codec/**
+
+# the job's own definition
+.github/workflows/metrics-mutations.yml
+.github/paths/metrics-mutations.txt

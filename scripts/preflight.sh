@@ -752,6 +752,8 @@ need() { command -v "$1" >/dev/null 2>&1 || { echo "missing tool: $1 ($2)" >&2; 
 #   - security-audit.yml:changes:decide (reads AFTER, BEFORE, CREATED, EVENT, FORCED, PR_BASE, PR_HEAD, a value only the runner has)
 #   - security-audit.yml:audit:Install cargo-audit (a tool install, setup)
 #   - security-audit.yml:gate:gate (reads NEEDS, a value only the runner has)
+#   - metrics-mutations.yml:changes:decide (reads BEFORE, AFTER, CREATED, FORCED, PR_BASE, PR_HEAD, values only the runner has)
+#   - metrics-mutations.yml:gate:gate (reads NEEDS, a value only the runner has)
 #   - public-text.yml:public-text: uses actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 (an action this file cannot run)
 #   - public-text.yml:public-text:Public text (tree at HEAD, then the pushed commits) (reads BEFORE, PR_BASE, a value only the runner has)
 
@@ -827,6 +829,12 @@ step "ci.yml / test: Test the bridges"
 (
   gh_step ci.yml.test
 ( export CARGO_TERM_COLOR="always"; cargo test --locked --lib --no-default-features --features std,ml,codec,db,text )
+)
+
+step "ci.yml / test: Mutation record (shape only, no mutations run)"
+(
+  gh_step ci.yml.test
+( export CARGO_TERM_COLOR="always"; python3 scripts/metrics_mutations.py --verify-record )
 )
 
 step "ci.yml / test: Mutations against the reconstruction-error meter"

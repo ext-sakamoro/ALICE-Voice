@@ -1,0 +1,128 @@
+name: Metrics mutations
+
+# The teeth of the reconstruction-error meter: each mutation in
+# scripts/metrics_mutations.py is applied on its own, the test suite is run, and
+# the tests that went red are compared with scripts/metrics_mutation_record.tsv.
+#
+# It has a workflow of its own because it runs the suite once per mutation, and
+# the runner is shared: it is narrowed to the code whose change can alter which
+# tests go red, which is the meter plus the code the meter's own tests execute.
+# The patterns are in .github/paths/metrics-mutations.txt and are mirrored by
+# on.pull_request.paths below (scripts/changed_paths.py sync checks that they
+# agree, and that every job here sits behind the gate).
+#
+# ⚠️ A run that was skipped has NOT shown the mutations to be red. The `gate`
+# job makes that explicit instead of leaving it to be inferred from the absence
+# of a failure: when the filter says no, it requires every other job to be
+# `skipped`, and when it says yes, it requires them to have succeeded. The
+# always-on half is the `Mutation record (shape only, no mutations run)` step of
+# ci.yml's Test job, which compares the record with the mutation table on every
+# push and says in its own output that it ran no mutations.
+
+on:
+  push:
+    branches: [main, 'ci/**']
+  pull_request:
+    branches: [main]
+    paths:
+      - src/metrics.rs
+      - tests/round_trip_meter.rs
+      - scripts/metrics_mutations.py
+      - scripts/metrics_mutation_record.tsv
+      - src/lib.rs
+      - src/api.rs
+      - src/types.rs
+      - src/layers/**
+      - src/codec/**
+      - .github/workflows/metrics-mutations.yml
+      - .github/paths/metrics-mutations.txt
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # which files changed: a new or force-pushed branch is compared with
+  # merge-base(origin/main), another push with before..after, a pull request
+  # with base...head; manual runs always run; any error runs (fail-closed).
+  # scripts/changed_paths.py exists because on.push.paths sees an empty diff for
+  # a ci/** branch created at a SHA another ref already has.
+  changes:
+    name: Changed paths
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.decide.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - name: decide
+        id: decide
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.event.after || github.sha }}
+          CREATED: ${{ github.event.created }}
+          FORCED: ${{ github.event.forced }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: >-
+          python3 scripts/changed_paths.py decide --event "$EVENT"
+          --before "$BEFORE" --after "$AFTER" --created "$CREATED" --forced "$FORCED"
+          --base "$PR_BASE" --head "$PR_HEAD"
+          --patterns-file .github/paths/metrics-mutations.txt
+
+  mutations:
+    needs: changes
+    if: needs.changes.outputs.run == 'true'
+    name: Mutations
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: ALICE-Voice
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ALICE-Voice
+
+      # Applies each mutation, runs the suite, compares the tests that went red
+      # with the record, and fails on a survivor that was not declared, on a
+      # declared survivor that went red (a stale record), on a marker that is
+      # not in exactly one place, on a failed restore, on zero mutations, and on
+      # a baseline that is not green.
+      - name: Mutations
+        working-directory: ALICE-Voice
+        run: python3 scripts/metrics_mutations.py
+
+  # Did the jobs that should have run succeed? run=true requires every other job
+  # to be `success`; run=false requires every other job to be `skipped`. This is
+  # what keeps a filtered-out push from reading as a pass.
+  # ⚠️ Not a required status check: on.pull_request keeps its paths, so a pull
+  # request touching no listed path gets no run at all and a required check
+  # would stay pending for ever.
+  gate:
+    needs: [changes, mutations]
+    if: always()
+    name: Gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - name: gate
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: python3 scripts/changed_paths.py gate --needs-json "$NEEDS"

@@ -39,13 +39,16 @@ jobs:
         working-directory: ALICE-Voice
         run: cargo test --locked --lib --tests --no-default-features --features std
 
-      # the meter's teeth: each mutation is applied, the suite is run, and the
-      # tests that went red are compared with scripts/metrics_mutation_record.tsv.
-      # One leg only: it runs the suite once per mutation.
-      - name: Mutations against the reconstruction-error meter
-        if: matrix.os == 'ubuntu-latest'
+      # The record of the meter's mutations, checked on every push: it must have
+      # one row per mutation in the table, in order, with the declared verdict
+      # and, for a red one, at least one test named. No cargo, so no filter has
+      # to be put on it.
+      # ⚠️ This does NOT show the mutations are still red. Running them is the
+      # `mutations` job below, which is path-filtered; a push that does not run
+      # it has not re-measured them.
+      - name: Mutation record (shape only, no mutations run)
         working-directory: ALICE-Voice
-        run: python3 scripts/metrics_mutations.py
+        run: python3 scripts/metrics_mutations.py --verify-record
 
       # the bridges' own tests (their alice-* come by git, branch main)
       - name: Test the bridges
