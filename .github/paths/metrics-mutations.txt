@@ -1,4 +1,4 @@
-# the paths that run the `mutations` job of .github/workflows/ci.yml
+# the paths that run the `mutations` job of .github/workflows/metrics-mutations.yml
 # (scripts/changed_paths.py decide)
 #
 # The job applies each mutation in scripts/metrics_mutations.py and runs the
@@ -31,6 +31,17 @@ src/api.rs
 src/types.rs
 src/layers/**
 src/codec/**
+
+# the build inputs that fix the numeric output, and so which tests go red.
+# ⚠️ `--locked` keeps Cargo.toml alone from changing resolution, but these three
+# can: the lock pins the resolved versions, the toolchain file pins the compiler,
+# and .cargo/config.toml carries a commented-out `-C target-feature=+fma,+avx2`
+# for x86_64 whose uncommenting would change float results on the runner this
+# job uses. No flip has been demonstrated; these are here because the criterion
+# stated at the top of this file requires them, not because one was measured.
+Cargo.lock
+rust-toolchain.toml
+.cargo/config.toml
 
 # the job's own definition
 .github/workflows/metrics-mutations.yml

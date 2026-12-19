@@ -837,9 +837,11 @@ step "ci.yml / test: Mutation record (shape only, no mutations run)"
 ( export CARGO_TERM_COLOR="always"; python3 scripts/metrics_mutations.py --verify-record )
 )
 
-step "ci.yml / test: Mutations against the reconstruction-error meter"
+# CI runs this behind a path filter (.github/paths/metrics-mutations.txt); here it
+# always runs, so this step is wider than the remote one rather than a mirror of it.
+step "metrics-mutations.yml / mutations: Mutations (unfiltered here)"
 (
-  gh_step ci.yml.test
+  gh_step metrics-mutations.yml.mutations
 ( export CARGO_TERM_COLOR="always"; python3 scripts/metrics_mutations.py )
 )
 
