@@ -981,6 +981,11 @@ pub fn round_trip_report(
             report.test_level_db[i],
             report.test_level_db[i + 1],
         ) {
+            // ⚠️ The `.abs()` is what makes this term non-negative, and that is
+            // load-bearing for the audit in [`FidelityGate`]: a term folded to a
+            // magnitude has zero at the end of its range, so it takes no floor
+            // and its dual is a wiring mutation instead. Were this residual left
+            // signed, it would want a floor as much as a ceiling.
             vuv.push(((t1 - t0) - (r1 - r0)).abs());
         }
     }
@@ -1021,17 +1026,26 @@ pub fn boundaries_from_voicing(voicing: &[bool]) -> Vec<usize> {
 ///
 /// | Term | A defect that shrinks it | What catches it |
 /// |---|---|---|
-/// | `max_envelope_lsd_db` | the distance is measured against the reference instead of the reconstruction, reading 0 dB | **not a floor.** Zero is the legitimate ideal for a perfect codec, so a floor would forbid success. The wiring mutation `envelope-ignores-test` plus the separation from silence and from noise is what catches it |
-/// | `max_f0_cent_rms` | the reconstruction's F0 is read off the reference's frame, reading 0 cents | **not a floor**, same reason. The mutation `f0-ignores-test` |
-/// | `max_false_voiced_rate` / `max_false_unvoiced_rate` | the reconstruction's voicing is copied from the reference, so both rates read 0 | **not a floor**, same reason. The mutation `voicing-copies-reference`, and the empty-population rule, which makes an unexercised side `None` rather than zero |
-/// | `max_boundary_step_ratio` | the output is *flatter* at its frame boundaries than the input, which is this codec's actual defect | ⚠️ **a floor**, [`FidelityGate::min_boundary_step_ratio`]. Zero is not the ideal here: the quantity is centred on one by construction, so both directions are departures |
-/// | `max_vuv_step_db` | the reference's own level step is not subtracted, so the term reports the reconstruction's absolute step | **not a floor**: zero is the ideal. An exactness assert is what catches it, because a signal compared with itself has an excess of identically zero whatever its own step is. The mutation `vuv-step-ignores-reference` |
+/// | `max_envelope_lsd_db` | the distance is measured against the reference instead of the reconstruction, reading 0 dB | **not a floor**: a distance is non-negative, so zero is an end of its range. The wiring mutation `envelope-ignores-test` plus the separation from silence and from noise is what catches it |
+/// | `max_f0_cent_rms` | the reconstruction's F0 is read off the reference's frame, reading 0 cents | **not a floor**: a root mean square is non-negative, so zero is an end of its range. The mutation `f0-ignores-test` |
+/// | `max_false_voiced_rate` / `max_false_unvoiced_rate` | the reconstruction's voicing is copied from the reference, so both rates read 0 | **not a floor**: a count over a population cannot go below zero. The mutation `voicing-copies-reference`, and the empty-population rule, which makes an unexercised side `None` rather than zero |
+/// | `max_boundary_step_ratio` | the output is *flatter* at its frame boundaries than the input, which is this codec's actual defect | ⚠️ **a floor**, [`FidelityGate::min_boundary_step_ratio`]. Zero is *not* an end of this term's useful range: the quantity is centred on one by construction, so both directions are departures |
+/// | `max_vuv_step_db` | the term reads the reference alone and returns identically zero | **not a floor**: zero is an end of this term's range. Two assertions on two inputs catch it, because one alone does not: compared with itself the excess must be *exactly* zero, and against the codec on a probe with a real level step it must be *non-zero*. The mutations `vuv-step-ignores-test` (returns zero) and `vuv-step-ignores-reference` (inflates it) |
 ///
-/// So one of the five wants a floor and four do not, and the reason is the
-/// same in all five cases: a floor belongs on a quantity whose ideal value is
-/// not zero. For the other four the dual is a wiring mutation, because the
-/// failure being guarded against is a measurement that never looked at the
-/// reconstruction at all. Every mutation named above is in
+/// So one of the five wants a floor and four do not. ⚠️ The property that
+/// decides it is **not** "the ideal value is zero" — it is that **zero is an
+/// extreme of the term's range**, so there is nothing on the far side of it for
+/// a floor to exclude. The four qualify only because each is already folded to
+/// a non-negative magnitude: a distance, a root mean square, two rates over a
+/// population, and an absolute difference — the `.abs()` in
+/// [`round_trip_report`] is what puts the last one there. A **signed** residual
+/// whose ideal is also zero would want a floor as much as a ceiling, so adding
+/// one and reading "no floor" off this table would be wrong; check the fold
+/// before applying the rule.
+///
+/// For the four, the dual is a wiring mutation, because the failure being
+/// guarded against is a measurement that never looked at the reconstruction at
+/// all and returned the bottom of its range. Every mutation named above is in
 /// `scripts/metrics_mutation_record.tsv` with the tests it turns red.
 #[derive(Debug, Clone, Default)]
 #[non_exhaustive]

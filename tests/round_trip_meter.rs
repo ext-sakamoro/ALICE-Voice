@@ -423,6 +423,13 @@ fn the_level_step_term_is_measured_against_the_reference_not_the_output() {
     );
 
     // And the term still reads the codec's own contribution on this probe.
+    //
+    // ⚠️ This magnitude is asserted, not only printed. Without it the pair of
+    // assertions above is satisfied by a term that reads the reference alone
+    // and returns identically zero: the exactness assertion asks for near-zero,
+    // so a term that is always zero passes it, and a count says nothing about a
+    // value. Asserting zero and asserting non-zero on two different inputs is
+    // what makes "it looked at the reconstruction" checkable at all.
     let params = alice_voice::voice_to_params(&reference, SR).expect("analysis");
     let decoded = alice_voice::params_to_voice(&params, SR);
     let report = round_trip_report(&reference, &decoded, &config, &mixed).unwrap();
@@ -431,6 +438,14 @@ fn the_level_step_term_is_measured_against_the_reference_not_the_output() {
         report.vuv_step_db.count, report.vuv_step_db.mean, report.vuv_step_db.max
     );
     assert_eq!(report.vuv_step_db.count, mixed.len());
+    assert!(
+        report.vuv_step_db.max > 1.0,
+        "this codec normalises the voiced and the unvoiced excitation differently, so its \
+         excess level step at a voiced/unvoiced boundary is decibels, not a rounding error; \
+         a term reading identically zero here never looked at the reconstruction. It read \
+         {:.6} dB",
+        report.vuv_step_db.max
+    );
 }
 
 /// The frame-boundary term is bounded on both sides, and the floor is the one

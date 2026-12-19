@@ -34,6 +34,9 @@ on:
       - src/types.rs
       - src/layers/**
       - src/codec/**
+      - Cargo.lock
+      - rust-toolchain.toml
+      - .cargo/config.toml
       - .github/workflows/metrics-mutations.yml
       - .github/paths/metrics-mutations.txt
   workflow_dispatch:

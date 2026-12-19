@@ -180,6 +180,18 @@ MUTATIONS: list[tuple[str, str, str, str, str, str, str]] = [
         "(上限だけの時期はこの変異が生き残っていた)",
     ),
     (
+        "vuv-step-ignores-test",
+        "wiring",
+        "red",
+        "有声無声境界の level 段差が復元を一切見ない (参照だけで恒等に 0 を返す)",
+        "vuv.push(((t1 - t0) - (r1 - r0)).abs());",
+        "let _ = (t0, t1);\n            vuv.push(((r1 - r0) - (r1 - r0)).abs());",
+        "⚠️ **件数の assert だけでは原理的に見えない** 恒等に 0 を返す項は、"
+        "0 に近いことを要求する厳密な assert も通る ⇒ **段差を持つ見本に対して "
+        "0 でないことを要求する assert** が歯 (自分自身との比較で 0、codec に対して "
+        "非 0、という 2 方向の対が必要)",
+    ),
+    (
         "vuv-step-ignores-reference",
         "wiring",
         "red",
